@@ -1,0 +1,62 @@
+name: CI Build & Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: src/web/package-lock.json
+
+      - name: Restore
+        run: |
+          dotnet restore CafeStock.sln
+          npm --prefix src/web ci
+
+      - name: Build
+        run: |
+          dotnet build CafeStock.sln -c Release --no-restore
+          npm --prefix src/web run build
+
+      - name: Test
+        run: |
+          dotnet test CafeStock.sln -c Release --no-build --verbosity normal
+          npm --prefix src/web test
+
+      - name: Publish artifacts
+        run: |
+          mkdir -p artifacts/web
+          dotnet publish src/CafeStock.Api/CafeStock.Api.csproj -c Release -o artifacts/api --no-build
+          cp -r src/web/dist/* artifacts/web/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cafestock-release
+          path: artifacts/
+
+  docker-check:
+    runs-on: ubuntu-latest
+    needs: build-and-test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build API and Web Docker images
+        run: |
+          docker build -f src/CafeStock.Api/Dockerfile -t cafestock-api:ci .
+          docker build -f src/web/Dockerfile -t cafestock-web:ci ./src/web
