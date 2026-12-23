@@ -10,30 +10,32 @@ Strict 3-Tier Project Separation (Zero Node/npm Required)
     - Zero dependency on CafeStock.Data or MongoDB.Driver.
     - Communicates strictly over HTTP via CafeStockApiClient (Api:BaseUrl).
     - Server-driven PRG forms & dialogs with built-in antiforgery protection.
-    - Progressive-enhancement JS (wwwroot/js/site.js) for live adjust preview & Escape.
-    - Exposes /health (checks upstream API health).
+    - Probes: /health/live (process), /health/ready & /health (upstream API), --healthcheck CLI.
+    - Optional DataProtection:KeysPath for read-only container filesystems / shared volumes.
       |
       v (HTTP / JSON)
   Tier 2: Application / API — src/CafeStock.Api (ASP.NET Core 10 Minimal API)
     - References CafeStock.Data.
-    - Exposes /health and REST endpoints under /api/items and /api/movements.
-    - Centralizes DomainException -> 400/404/409 JSON error mapping.
+    - Probes: /health/live (process), /health/ready & /health (MongoDB ping), --healthcheck CLI.
+    - REST endpoints under /api/items and /api/movements with 400/404/409 JSON error mapping.
       |
       v (ProjectReference)
   Tier 3: Data Access — src/CafeStock.Data (Class Library)
-    - Models/StockModels.cs               -> entities, DTOs, catalog rules
+    - Models/StockModels.cs                -> entities, DTOs, catalog rules
     - Repositories/MongoStockRepository.cs -> MongoDB.Driver, indexes, atomic $inc
-    - Services/StockService.cs            -> validation, audit logs, sample seeding
+    - Services/StockService.cs             -> validation, audit logs, sample seeding
       |
       v (MongoDB Wire Protocol)
   Tier 3: Database — MongoDB 8
     - stock_items      (unique index on sku; Decimal128 quantities & prices)
     - stock_movements  (indexes on createdAt desc and itemId)
 
-Build & Deployment Tools
+Build, Container, Orchestration & CI/CD
   - Directory.Build.props    -> shared net10.0, Nullable, TreatWarningsAsErrors
   - Directory.Packages.props -> MSBuild Central Package Management (CPM)
   - CafeStock.sln            -> 4 projects (Data, Api, Web, Tests)
   - build.ps1 / Makefile     -> restore -> build -> test -> publish -> artifacts/{api,web}
-  - Dockerfiles + Compose    -> 3-container deployment (db, api, web)
-  - .github/workflows/ci.yml -> automated CI build, test, publish, and Docker checks
+  - Dockerfiles + Compose    -> non-root multi-stage images + authenticated 3-tier healthchecked stack
+  - k8s/ (Kustomize)         -> Namespace, ConfigMap, Secret, Mongo StatefulSet, API/Web Deployments, HPA, Ingress
+  - .github/workflows/ci.yml -> build/test + compose/kubeconform validation + smoke test + GHCR push
+  - .github/workflows/cd.yml -> manual workflow_dispatch deploy to K8s via KUBE_CONFIG_DATA secret

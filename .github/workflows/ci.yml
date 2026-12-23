@@ -1,15 +1,22 @@
-name: CI Build & Test
+name: CI Build, Test & Package
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
 
@@ -17,13 +24,19 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
       - name: Restore
         run: dotnet restore CafeStock.sln
 
-      - name: Build
+      - name: Build (Warnings as Errors)
         run: dotnet build CafeStock.sln -c Release --no-restore
 
-      - name: Test
+      - name: Test (Unit + API + 3-Tier Web + Mongo2Go)
         run: dotnet test CafeStock.sln -c Release --no-build --verbosity normal
 
       - name: Publish API and Web artifacts
@@ -35,15 +48,90 @@ jobs:
         with:
           name: cafestock-release
           path: artifacts/
+          retention-days: 14
 
-  docker-check:
+  validate-devops:
     runs-on: ubuntu-latest
-    needs: build-and-test
-
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build API and Web Docker images
+      - name: Validate Docker Compose config
+        run: docker compose config --quiet
+
+      - name: Render & schema-validate Kustomize K8s manifests
         run: |
-          docker build -f src/CafeStock.Api/Dockerfile -t cafestock-api:ci .
-          docker build -f src/CafeStock.Web/Dockerfile -t cafestock-web:ci .
+          kubectl kustomize k8s/ > /tmp/rendered.yaml
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar -xz -C /tmp kubeconform
+          /tmp/kubeconform -strict -summary /tmp/rendered.yaml
+
+  docker-smoke-and-push:
+    runs-on: ubuntu-latest
+    needs: [build-and-test, validate-devops]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute lowercase GHCR image tags
+        id: meta
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          API="ghcr.io/${OWNER}/cafestock-api"
+          WEB="ghcr.io/${OWNER}/cafestock-web"
+          {
+            echo "api_tags<<EOF"
+            echo "${API}:sha-${SHORT_SHA}"
+            echo "${API}:latest"
+            if [[ "${{ github.ref }}" == refs/tags/v* ]]; then echo "${API}:${{ github.ref_name }}"; fi
+            echo "EOF"
+            echo "web_tags<<EOF"
+            echo "${WEB}:sha-${SHORT_SHA}"
+            echo "${WEB}:latest"
+            if [[ "${{ github.ref }}" == refs/tags/v* ]]; then echo "${WEB}:${{ github.ref_name }}"; fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Smoke-test 3-tier Docker Compose stack
+        run: |
+          docker compose up --build -d --wait
+          curl -sf http://127.0.0.1:5080/health/ready
+          curl -sf http://127.0.0.1:3000/health/ready
+          curl -sf http://127.0.0.1:3000/ | grep -q "BeanLedger"
+
+      - name: Tear down smoke-test stack
+        if: always()
+        run: docker compose down -v
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push API image
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/CafeStock.Api/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.api_tags }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Build & push Web image
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/CafeStock.Web/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.web_tags }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web

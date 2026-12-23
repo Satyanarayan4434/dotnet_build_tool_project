@@ -1,6 +1,31 @@
 using CafeStock.Web.Services;
+using Microsoft.AspNetCore.DataProtection;
+
+if (args.Length > 0 && args[0] == "--healthcheck")
+{
+    var url = args.Length > 1 ? args[1] : "http://127.0.0.1:8080/health/ready";
+    using var hc = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+    try
+    {
+        using var res = await hc.GetAsync(url);
+        return res.IsSuccessStatusCode ? 0 : 1;
+    }
+    catch
+    {
+        return 1;
+    }
+}
 
 var builder = WebApplication.CreateBuilder(args);
+
+var keysPath = builder.Configuration["DataProtection:KeysPath"];
+if (!string.IsNullOrWhiteSpace(keysPath))
+{
+    var dir = Directory.CreateDirectory(keysPath);
+    builder.Services.AddDataProtection()
+        .SetApplicationName("BeanLedger")
+        .PersistKeysToFileSystem(dir);
+}
 
 builder.Services.AddHttpClient<CafeStockApiClient>((sp, client) =>
 {
@@ -24,17 +49,23 @@ app.Use(async (ctx, next) =>
 app.UseStaticFiles();
 app.UseRouting();
 
-app.MapGet("/health", async (CafeStockApiClient api, CancellationToken ct) =>
+app.MapGet("/health/live", () => Results.Ok(new { status = "ok", tier = "web", probe = "live" }));
+
+async Task<IResult> ReadinessAsync(CafeStockApiClient api, CancellationToken ct)
 {
     var healthy = await api.IsHealthyAsync(ct);
     return healthy
         ? Results.Ok(new { status = "ok", tier = "web", upstream = "connected" })
         : Results.Json(new { status = "unhealthy", tier = "web", upstream = "disconnected" },
             statusCode: StatusCodes.Status503ServiceUnavailable);
-});
+}
+
+app.MapGet("/health/ready", ReadinessAsync);
+app.MapGet("/health", ReadinessAsync);
 
 app.MapRazorPages();
 app.Run();
+return 0;
 
 namespace CafeStock.Web
 {

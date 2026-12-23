@@ -209,7 +209,7 @@ public sealed partial class WebPagesIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task WebHealth_Returns503WhenApiTierUnreachable()
+    public async Task WebHealth_LiveIs200AndReadyIs503WhenApiTierUnreachable()
     {
         using var brokenWeb = new WebApplicationFactory<WebMarker>().WithWebHostBuilder(builder =>
         {
@@ -224,8 +224,54 @@ public sealed partial class WebPagesIntegrationTests : IAsyncLifetime
         });
         using var client = brokenWeb.CreateClient();
 
-        var res = await client.GetAsync("/health");
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health/ready")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health")).StatusCode);
+    }
+
+    [Fact]
+    public async Task HealthcheckCliAndDataProtectionKeysPath_WorkAsExpected()
+    {
+        // API --healthcheck returns 0 against live API, 1 against closed port
+        var apiDll = typeof(ApiMarker).Assembly.Location;
+        Assert.Equal(0, await RunHealthcheckAsync(apiDll, $"{_apiBaseUrl}/health/ready"));
+        Assert.Equal(1, await RunHealthcheckAsync(apiDll, "http://127.0.0.1:1/health/ready"));
+
+        var webDll = typeof(WebMarker).Assembly.Location;
+        Assert.Equal(1, await RunHealthcheckAsync(webDll, "http://127.0.0.1:1/health/ready"));
+
+        // DataProtection:KeysPath writes key XML into configured directory (for K8s readOnlyRootFilesystem)
+        var tempKeysDir = Path.Combine(Path.GetTempPath(), $"beanledger-keys-{Guid.NewGuid():N}");
+        try
+        {
+            using var keyedWeb = new WebApplicationFactory<WebMarker>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Production");
+                builder.UseSetting("DataProtection:KeysPath", tempKeysDir);
+                builder.UseSetting("Api:BaseUrl", _apiBaseUrl);
+            });
+            using var client = keyedWeb.CreateClient();
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/?modal=create")).StatusCode);
+            Assert.NotEmpty(Directory.GetFiles(tempKeysDir, "key-*.xml"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempKeysDir)) Directory.Delete(tempKeysDir, recursive: true);
+        }
+    }
+
+    private static async Task<int> RunHealthcheckAsync(string dllPath, string url)
+    {
+        var psi = new ProcessStartInfo("dotnet", $"\"{dllPath}\" --healthcheck \"{url}\"")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start healthcheck.");
+        await proc.WaitForExitAsync();
+        return proc.ExitCode;
     }
 
     private static string ExtractToken(string html)

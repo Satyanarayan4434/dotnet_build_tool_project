@@ -2,6 +2,21 @@ using CafeStock.Data.Models;
 using CafeStock.Data.Repositories;
 using CafeStock.Data.Services;
 
+if (args.Length > 0 && args[0] == "--healthcheck")
+{
+    var url = args.Length > 1 ? args[1] : "http://127.0.0.1:8080/health/ready";
+    using var hc = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+    try
+    {
+        using var res = await hc.GetAsync(url);
+        return res.IsSuccessStatusCode ? 0 : 1;
+    }
+    catch
+    {
+        return 1;
+    }
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.Configure<MongoDbOptions>(builder.Configuration.GetSection(MongoDbOptions.SectionName));
@@ -45,13 +60,18 @@ catch (Exception ex)
     app.Logger.LogWarning(ex, "MongoDB not reachable during startup; indexes will initialize lazily.");
 }
 
-app.MapGet("/health", async (IStockRepository repo, CancellationToken ct) =>
+app.MapGet("/health/live", () => Results.Ok(new { status = "ok", probe = "live" }));
+
+async Task<IResult> ReadinessAsync(IStockRepository repo, CancellationToken ct)
 {
     var healthy = await repo.PingAsync(ct);
     return healthy
         ? Results.Ok(new { status = "ok", database = "connected" })
         : Results.Json(new { status = "unhealthy", database = "disconnected" }, statusCode: StatusCodes.Status503ServiceUnavailable);
-});
+}
+
+app.MapGet("/health/ready", ReadinessAsync);
+app.MapGet("/health", ReadinessAsync);
 
 var items = app.MapGroup("/api/items");
 
@@ -86,6 +106,7 @@ app.MapGet("/api/movements", async (string? itemId, int? limit, StockService svc
     Results.Ok(await svc.ListMovementsAsync(itemId, limit ?? 50, ct)));
 
 app.Run();
+return 0;
 
 namespace CafeStock.Api
 {

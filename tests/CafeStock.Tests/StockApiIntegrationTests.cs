@@ -50,22 +50,28 @@ public sealed class StockApiIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task Health_ReturnsOkWhenMongoConnected()
     {
-        var res = await _client.GetAsync("/health");
+        var liveRes = await _client.GetAsync("/health/live");
+        Assert.Equal(HttpStatusCode.OK, liveRes.StatusCode);
+
+        var res = await _client.GetAsync("/health/ready");
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
 
         var body = await res.Content.ReadFromJsonAsync<Dictionary<string, string>>();
         Assert.Equal("ok", body?["status"]);
         Assert.Equal("connected", body?["database"]);
+
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/health")).StatusCode);
     }
 
     [Fact]
-    public async Task Health_Returns503WhenMongoUnreachable()
+    public async Task Health_LiveIs200AndReadyIs503WhenMongoUnreachable()
     {
         using var offlineFactory = CreateFactory("mongodb://127.0.0.1:1", "unreachable_db", seedIfEmpty: false);
         using var offlineClient = offlineFactory.CreateClient();
 
-        var res = await offlineClient.GetAsync("/health");
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await offlineClient.GetAsync("/health/live")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await offlineClient.GetAsync("/health/ready")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await offlineClient.GetAsync("/health")).StatusCode);
     }
 
     [Fact]

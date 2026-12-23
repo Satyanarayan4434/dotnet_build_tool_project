@@ -1,0 +1,47 @@
+name: CD Deploy to Kubernetes
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target GitHub environment
+        required: true
+        type: choice
+        options: [staging, production]
+      image_tag:
+        description: Image tag to deploy (e.g. sha-abc1234 or latest)
+        required: true
+        default: latest
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure kubeconfig from secret
+        env:
+          KUBE_CONFIG_DATA: ${{ secrets.KUBE_CONFIG_DATA }}
+        run: |
+          if [ -z "$KUBE_CONFIG_DATA" ]; then
+            echo "Missing KUBE_CONFIG_DATA secret (base64-encoded kubeconfig) in environment '${{ inputs.environment }}'." >&2
+            exit 1
+          fi
+          mkdir -p "$HOME/.kube"
+          echo "$KUBE_CONFIG_DATA" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Apply Kustomize manifests & roll out requested tag
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          kubectl apply -k k8s/
+          kubectl -n cafestock set image deployment/api "api=ghcr.io/${OWNER}/cafestock-api:${{ inputs.image_tag }}"
+          kubectl -n cafestock set image deployment/web "web=ghcr.io/${OWNER}/cafestock-web:${{ inputs.image_tag }}"
+          kubectl -n cafestock rollout status deployment/api --timeout=180s
+          kubectl -n cafestock rollout status deployment/web --timeout=180s
+          echo "Deployed tag ${{ inputs.image_tag }} to ${{ inputs.environment }}."

@@ -77,7 +77,7 @@ public sealed class CafeStockApiClient(HttpClient http)
     {
         try
         {
-            using var res = await http.GetAsync("/health", ct);
+            using var res = await http.GetAsync("/health/ready", ct);
             return res.IsSuccessStatusCode;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
