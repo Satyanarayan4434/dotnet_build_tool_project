@@ -1,24 +1,12 @@
-using CafeStock.Api.Data;
-using CafeStock.Api.Models;
-using CafeStock.Api.Services;
+using CafeStock.Data.Models;
+using CafeStock.Data.Repositories;
+using CafeStock.Data.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.Configure<MongoDbOptions>(builder.Configuration.GetSection(MongoDbOptions.SectionName));
 builder.Services.AddSingleton<IStockRepository, MongoStockRepository>();
 builder.Services.AddSingleton<StockService>();
-
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
-if (allowedOrigins.Length > 0)
-{
-    builder.Services.AddCors(options =>
-    {
-        options.AddDefaultPolicy(policy => policy
-            .WithOrigins(allowedOrigins)
-            .AllowAnyHeader()
-            .AllowAnyMethod());
-    });
-}
 
 var app = builder.Build();
 
@@ -40,17 +28,12 @@ app.Use(async (ctx, next) =>
     }
     catch (Exception ex)
     {
-        var logger = ctx.RequestServices.GetRequiredService<ILogger<Program>>();
+        var logger = ctx.RequestServices.GetRequiredService<ILogger<CafeStock.Api.ApiMarker>>();
         logger.LogError(ex, "Unhandled error processing {Method} {Path}", ctx.Request.Method, ctx.Request.Path);
         ctx.Response.StatusCode = StatusCodes.Status500InternalServerError;
         await ctx.Response.WriteAsJsonAsync(new { error = "An unexpected server error occurred." });
     }
 });
-
-if (allowedOrigins.Length > 0)
-{
-    app.UseCors();
-}
 
 try
 {
@@ -59,7 +42,7 @@ try
 }
 catch (Exception ex)
 {
-    app.Logger.LogWarning(ex, "MongoDB not reachable during startup; will retry lazily on first request.");
+    app.Logger.LogWarning(ex, "MongoDB not reachable during startup; indexes will initialize lazily.");
 }
 
 app.MapGet("/health", async (IStockRepository repo, CancellationToken ct) =>
@@ -104,4 +87,7 @@ app.MapGet("/api/movements", async (string? itemId, int? limit, StockService svc
 
 app.Run();
 
-public partial class Program;
+namespace CafeStock.Api
+{
+    public sealed class ApiMarker;
+}

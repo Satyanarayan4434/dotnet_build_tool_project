@@ -1,29 +1,39 @@
-BeanLedger — 3-Tier Cafe Stock Management Architecture
-======================================================
+BeanLedger — Pure .NET 10 3-Tier Cafe Stock Management Architecture
+===================================================================
 
-Tier 1: Presentation (src/web)
-  - React 19 + Vite 8 SPA built to static HTML/JS/CSS (dist/).
-  - Served in production by Nginx (src/web/nginx.conf), which also reverse-proxies
-    /api/* and /health to Tier 2 so the browser stays same-origin.
-  - In local development, Vite dev/preview proxies /api/* and /health to localhost:5080.
+Strict 3-Tier Project Separation (Zero Node/npm Required)
 
-Tier 2: Application / API (src/CafeStock.Api)
-  - ASP.NET Core 10 Minimal API with strict validation and centralized JSON error handling.
-  - Layers inside CafeStock.Api:
-      Models/StockModels.cs          -> MongoDB entities, DTOs, status calculation
-      Data/MongoStockRepository.cs   -> MongoDB.Driver data access, indexes, atomic $inc
-      Services/StockService.cs       -> Validation, SKU rules, movement audit, seeding
-      Program.cs                     -> DI, CORS, /health, /api/items, /api/movements
-
-Tier 3: Data (MongoDB 8)
-  - Collections:
-      stock_items      (unique index on sku; Decimal128 for quantity/reorderLevel/unitPrice)
-      stock_movements  (indexes on createdAt desc and itemId)
-  - Atomic conditional updates reject stock-out adjustments that would go below zero.
+  [ Browser ]
+      |
+      v
+  Tier 1: Presentation — src/CafeStock.Web (ASP.NET Core 10 Razor Pages)
+    - Zero dependency on CafeStock.Data or MongoDB.Driver.
+    - Communicates strictly over HTTP via CafeStockApiClient (Api:BaseUrl).
+    - Server-driven PRG forms & dialogs with built-in antiforgery protection.
+    - Progressive-enhancement JS (wwwroot/js/site.js) for live adjust preview & Escape.
+    - Exposes /health (checks upstream API health).
+      |
+      v (HTTP / JSON)
+  Tier 2: Application / API — src/CafeStock.Api (ASP.NET Core 10 Minimal API)
+    - References CafeStock.Data.
+    - Exposes /health and REST endpoints under /api/items and /api/movements.
+    - Centralizes DomainException -> 400/404/409 JSON error mapping.
+      |
+      v (ProjectReference)
+  Tier 3: Data Access — src/CafeStock.Data (Class Library)
+    - Models/StockModels.cs               -> entities, DTOs, catalog rules
+    - Repositories/MongoStockRepository.cs -> MongoDB.Driver, indexes, atomic $inc
+    - Services/StockService.cs            -> validation, audit logs, sample seeding
+      |
+      v (MongoDB Wire Protocol)
+  Tier 3: Database — MongoDB 8
+    - stock_items      (unique index on sku; Decimal128 quantities & prices)
+    - stock_movements  (indexes on createdAt desc and itemId)
 
 Build & Deployment Tools
-  - Directory.Build.props   -> shared MSBuild properties across .NET projects
-  - CafeStock.sln           -> solution linking API and xUnit test project
-  - build.ps1 / Makefile    -> restore -> build -> test -> publish -> artifacts/
-  - Dockerfiles + Compose   -> 3-container local deployment (db, api, web)
-  - .github/workflows/ci.yml -> automated CI build, test, publish, and Docker image check
+  - Directory.Build.props    -> shared net10.0, Nullable, TreatWarningsAsErrors
+  - Directory.Packages.props -> MSBuild Central Package Management (CPM)
+  - CafeStock.sln            -> 4 projects (Data, Api, Web, Tests)
+  - build.ps1 / Makefile     -> restore -> build -> test -> publish -> artifacts/{api,web}
+  - Dockerfiles + Compose    -> 3-container deployment (db, api, web)
+  - .github/workflows/ci.yml -> automated CI build, test, publish, and Docker checks

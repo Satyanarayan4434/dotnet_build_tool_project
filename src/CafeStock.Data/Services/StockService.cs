@@ -1,10 +1,11 @@
 using System.Text.RegularExpressions;
-using CafeStock.Api.Data;
-using CafeStock.Api.Models;
+using CafeStock.Data.Models;
+using CafeStock.Data.Repositories;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 
-namespace CafeStock.Api.Services;
+namespace CafeStock.Data.Services;
 
 public sealed partial class StockService(
     IStockRepository repo,
@@ -45,24 +46,17 @@ public sealed partial class StockService(
     public async Task<IReadOnlyList<StockItemResponse>> ListItemsAsync(
         string? search, string? category, string? status, CancellationToken ct = default)
     {
-        string? normalizedCategory = null;
-        if (!string.IsNullOrWhiteSpace(category))
-        {
-            normalizedCategory = MatchAllowed(category, StockCatalog.Categories, "category");
-        }
-
-        string? normalizedStatus = null;
-        if (!string.IsNullOrWhiteSpace(status))
-        {
-            normalizedStatus = MatchAllowed(status, StockCatalog.Statuses, "status");
-        }
+        var normalizedCategory = string.IsNullOrWhiteSpace(category)
+            ? null
+            : MatchAllowed(category, StockCatalog.Categories, "category");
+        var normalizedStatus = string.IsNullOrWhiteSpace(status)
+            ? null
+            : MatchAllowed(status, StockCatalog.Statuses, "status");
 
         var items = await repo.ListItemsAsync(search, normalizedCategory, ct);
         var mapped = items.Select(StockItemResponse.FromEntity);
         if (normalizedStatus is not null)
-        {
             mapped = mapped.Where(x => x.Status == normalizedStatus);
-        }
 
         return mapped.ToList();
     }
@@ -93,7 +87,7 @@ public sealed partial class StockService(
     {
         ValidateObjectId(id);
         var item = await repo.GetItemByIdAsync(id, ct)
-            ?? throw new DomainException(StatusCodes.Status404NotFound, "Stock item not found.");
+            ?? throw new DomainException(404, "Stock item not found.");
         return StockItemResponse.FromEntity(item);
     }
 
@@ -101,7 +95,7 @@ public sealed partial class StockService(
     {
         var sku = (req.Sku ?? string.Empty).Trim().ToUpperInvariant();
         if (!SkuRegex().IsMatch(sku))
-            throw new DomainException(StatusCodes.Status400BadRequest, "SKU must be 2-32 characters (letters, numbers, '-' or '_').");
+            throw new DomainException(400, "SKU must be 2-32 characters (letters, numbers, '-' or '_').");
 
         var name = ValidateRequiredText(req.Name, "Name", 2, 100);
         var category = MatchAllowed(req.Category, StockCatalog.Categories, "category");
@@ -158,7 +152,7 @@ public sealed partial class StockService(
             ValidateOptionalText(req.Supplier, "Supplier", 100));
 
         var updated = await repo.UpdateItemAsync(id, normalized, DateTime.UtcNow, ct)
-            ?? throw new DomainException(StatusCodes.Status404NotFound, "Stock item not found.");
+            ?? throw new DomainException(404, "Stock item not found.");
 
         return StockItemResponse.FromEntity(updated);
     }
@@ -167,7 +161,7 @@ public sealed partial class StockService(
     {
         ValidateObjectId(id);
         if (!await repo.DeleteItemAsync(id, ct))
-            throw new DomainException(StatusCodes.Status404NotFound, "Stock item not found.");
+            throw new DomainException(404, "Stock item not found.");
     }
 
     public async Task<StockItemResponse> AdjustStockAsync(string id, AdjustStockRequest req, CancellationToken ct = default)
@@ -176,13 +170,13 @@ public sealed partial class StockService(
 
         var mode = (req.Mode ?? string.Empty).Trim().ToLowerInvariant();
         if (mode is not ("in" or "out" or "set"))
-            throw new DomainException(StatusCodes.Status400BadRequest, "Mode must be 'in', 'out', or 'set'.");
+            throw new DomainException(400, "Mode must be 'in', 'out', or 'set'.");
 
         var reason = MatchAllowed(req.Reason, StockCatalog.AdjustReasons, "reason");
         var note = ValidateOptionalText(req.Note, "Note", 240);
         var amount = ValidateNonNegative(req.Amount, "Amount", 3);
         if (mode is "in" or "out" && amount <= 0m)
-            throw new DomainException(StatusCodes.Status400BadRequest, "Amount must be greater than zero.");
+            throw new DomainException(400, "Amount must be greater than zero.");
 
         var now = DateTime.UtcNow;
         var (updated, previousQty, delta) = await repo.AdjustQuantityAsync(id, mode, amount, now, ct);
@@ -190,10 +184,8 @@ public sealed partial class StockService(
         if (updated is null)
         {
             var existing = await repo.GetItemByIdAsync(id, ct)
-                ?? throw new DomainException(StatusCodes.Status404NotFound, "Stock item not found.");
-            throw new DomainException(
-                StatusCodes.Status409Conflict,
-                $"Insufficient stock for {existing.Name}. Available: {existing.Quantity} {existing.Unit}.");
+                ?? throw new DomainException(404, "Stock item not found.");
+            throw new DomainException(409, $"Insufficient stock for {existing.Name}. Available: {existing.Quantity} {existing.Unit}.");
         }
 
         if (delta != 0m)
@@ -219,15 +211,12 @@ public sealed partial class StockService(
     public async Task<IReadOnlyList<StockMovement>> ListMovementsAsync(string? itemId, int limit, CancellationToken ct = default)
     {
         if (!string.IsNullOrWhiteSpace(itemId))
-        {
             ValidateObjectId(itemId);
-        }
 
-        var clampedLimit = Math.Clamp(limit, 1, 200);
-        return await repo.ListMovementsAsync(itemId, clampedLimit, ct);
+        return await repo.ListMovementsAsync(itemId, Math.Clamp(limit, 1, 200), ct);
     }
 
-    // shortcut: standalone MongoDB does not support multi-doc transactions; upgrade to a replica-set session when deploying HA.
+    // shortcut: standalone MongoDB lacks multi-doc transactions; upgrade to a replica-set session when deploying HA.
     private async Task RecordMovementBestEffortAsync(StockMovement movement, CancellationToken ct)
     {
         try
@@ -262,7 +251,7 @@ public sealed partial class StockService(
             {
                 await CreateItemAsync(sample, ct);
             }
-            catch (DomainException ex) when (ex.StatusCode == StatusCodes.Status409Conflict)
+            catch (DomainException ex) when (ex.StatusCode == 409)
             {
                 // Ignore duplicates when multiple replicas boot concurrently.
             }
@@ -272,14 +261,14 @@ public sealed partial class StockService(
     private static void ValidateObjectId(string id)
     {
         if (!ObjectId.TryParse(id, out _))
-            throw new DomainException(StatusCodes.Status400BadRequest, "Invalid item ID format.");
+            throw new DomainException(400, "Invalid item ID format.");
     }
 
     private static string ValidateRequiredText(string? value, string field, int minLen, int maxLen)
     {
         var trimmed = (value ?? string.Empty).Trim();
         if (trimmed.Length < minLen || trimmed.Length > maxLen)
-            throw new DomainException(StatusCodes.Status400BadRequest, $"{field} must be between {minLen} and {maxLen} characters.");
+            throw new DomainException(400, $"{field} must be between {minLen} and {maxLen} characters.");
         return trimmed;
     }
 
@@ -287,14 +276,14 @@ public sealed partial class StockService(
     {
         var trimmed = (value ?? string.Empty).Trim();
         if (trimmed.Length > maxLen)
-            throw new DomainException(StatusCodes.Status400BadRequest, $"{field} must be {maxLen} characters or fewer.");
+            throw new DomainException(400, $"{field} must be {maxLen} characters or fewer.");
         return trimmed;
     }
 
     private static decimal ValidateNonNegative(decimal value, string field, int decimals)
     {
         if (value < 0m || value > MaxNumericValue)
-            throw new DomainException(StatusCodes.Status400BadRequest, $"{field} must be between 0 and {MaxNumericValue:N0}.");
+            throw new DomainException(400, $"{field} must be between 0 and {MaxNumericValue:N0}.");
         return decimal.Round(value, decimals);
     }
 
@@ -303,7 +292,7 @@ public sealed partial class StockService(
         var trimmed = (value ?? string.Empty).Trim();
         var match = allowed.FirstOrDefault(x => string.Equals(x, trimmed, StringComparison.OrdinalIgnoreCase));
         if (match is null)
-            throw new DomainException(StatusCodes.Status400BadRequest, $"Invalid {field}. Allowed: {string.Join(", ", allowed)}.");
+            throw new DomainException(400, $"Invalid {field}. Allowed: {string.Join(", ", allowed)}.");
         return match;
     }
 }

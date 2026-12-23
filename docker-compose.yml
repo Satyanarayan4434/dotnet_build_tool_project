@@ -33,18 +33,16 @@ services:
 
   web:
     build:
-      context: ./src/web
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: src/CafeStock.Web/Dockerfile
     restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Api__BaseUrl: http://api:8080
     ports:
-      - "${WEB_PORT:-3000}:80"
+      - "${WEB_PORT:-3000}:8080"
     depends_on:
       - api
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
-      interval: 15s
-      timeout: 3s
-      retries: 3
 
 volumes:
   mongo_data:

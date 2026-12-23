@@ -17,32 +17,19 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: src/web/package-lock.json
-
       - name: Restore
-        run: |
-          dotnet restore CafeStock.sln
-          npm --prefix src/web ci
+        run: dotnet restore CafeStock.sln
 
       - name: Build
-        run: |
-          dotnet build CafeStock.sln -c Release --no-restore
-          npm --prefix src/web run build
+        run: dotnet build CafeStock.sln -c Release --no-restore
 
       - name: Test
-        run: |
-          dotnet test CafeStock.sln -c Release --no-build --verbosity normal
-          npm --prefix src/web test
+        run: dotnet test CafeStock.sln -c Release --no-build --verbosity normal
 
-      - name: Publish artifacts
+      - name: Publish API and Web artifacts
         run: |
-          mkdir -p artifacts/web
           dotnet publish src/CafeStock.Api/CafeStock.Api.csproj -c Release -o artifacts/api --no-build
-          cp -r src/web/dist/* artifacts/web/
+          dotnet publish src/CafeStock.Web/CafeStock.Web.csproj -c Release -o artifacts/web --no-build
 
       - uses: actions/upload-artifact@v4
         with:
@@ -59,4 +46,4 @@ jobs:
       - name: Build API and Web Docker images
         run: |
           docker build -f src/CafeStock.Api/Dockerfile -t cafestock-api:ci .
-          docker build -f src/web/Dockerfile -t cafestock-web:ci ./src/web
+          docker build -f src/CafeStock.Web/Dockerfile -t cafestock-web:ci .

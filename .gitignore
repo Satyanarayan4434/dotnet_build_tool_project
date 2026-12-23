@@ -1,4 +1,4 @@
-# .NET
+# .NET build outputs
 bin/
 obj/
 *.user
@@ -7,13 +7,6 @@ obj/
 .vs/
 TestResults/
 coverage/
-
-# Node / Frontend
-node_modules/
-src/web/dist/
-*.log
-
-# Build outputs
 artifacts/
 
 # Environment & secrets

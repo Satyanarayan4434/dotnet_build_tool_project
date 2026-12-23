@@ -1,7 +1,7 @@
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 
-namespace CafeStock.Api.Models;
+namespace CafeStock.Data.Models;
 
 public static class StockCatalog
 {

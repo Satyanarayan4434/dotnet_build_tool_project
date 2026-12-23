@@ -1,10 +1,10 @@
 using System.Text.RegularExpressions;
-using CafeStock.Api.Models;
+using CafeStock.Data.Models;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
-namespace CafeStock.Api.Data;
+namespace CafeStock.Data.Repositories;
 
 public interface IStockRepository
 {
@@ -98,24 +98,22 @@ public sealed class MongoStockRepository : IStockRepository
     {
         await EnsureInitializedAsync(ct);
 
-        var filterBuilder = Builders<StockItem>.Filter;
+        var fb = Builders<StockItem>.Filter;
         var filters = new List<FilterDefinition<StockItem>>();
 
         if (!string.IsNullOrWhiteSpace(category))
-        {
-            filters.Add(filterBuilder.Eq(x => x.Category, category));
-        }
+            filters.Add(fb.Eq(x => x.Category, category));
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             var regex = new BsonRegularExpression(Regex.Escape(search.Trim()), "i");
-            filters.Add(filterBuilder.Or(
-                filterBuilder.Regex(x => x.Name, regex),
-                filterBuilder.Regex(x => x.Sku, regex),
-                filterBuilder.Regex(x => x.Supplier, regex)));
+            filters.Add(fb.Or(
+                fb.Regex(x => x.Name, regex),
+                fb.Regex(x => x.Sku, regex),
+                fb.Regex(x => x.Supplier, regex)));
         }
 
-        var filter = filters.Count == 0 ? filterBuilder.Empty : filterBuilder.And(filters);
+        var filter = filters.Count == 0 ? fb.Empty : fb.And(filters);
         return await _items.Find(filter).SortBy(x => x.Name).ToListAsync(ct);
     }
 
@@ -135,7 +133,7 @@ public sealed class MongoStockRepository : IStockRepository
         }
         catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
         {
-            throw new DomainException(StatusCodes.Status409Conflict, $"SKU '{item.Sku}' already exists.");
+            throw new DomainException(409, $"SKU '{item.Sku}' already exists.");
         }
     }
 
@@ -184,16 +182,17 @@ public sealed class MongoStockRepository : IStockRepository
             if (before is null) return (null, 0m, 0m);
 
             var setDelta = amount - before.Quantity;
+            var previousQty = before.Quantity;
             before.Quantity = amount;
             before.UpdatedAt = updatedAt;
-            return (before, amount - setDelta, setDelta);
+            return (before, previousQty, setDelta);
         }
 
         var delta = mode == "in" ? amount : -amount;
-        var filterBuilder = Builders<StockItem>.Filter;
+        var fb = Builders<StockItem>.Filter;
         var filter = delta < 0
-            ? filterBuilder.And(filterBuilder.Eq(x => x.Id, id), filterBuilder.Gte(x => x.Quantity, amount))
-            : filterBuilder.Eq(x => x.Id, id);
+            ? fb.And(fb.Eq(x => x.Id, id), fb.Gte(x => x.Quantity, amount))
+            : fb.Eq(x => x.Id, id);
 
         var after = await _items.FindOneAndUpdateAsync(
             filter,
@@ -203,9 +202,7 @@ public sealed class MongoStockRepository : IStockRepository
             new FindOneAndUpdateOptions<StockItem> { ReturnDocument = ReturnDocument.After },
             ct);
 
-        if (after is null) return (null, 0m, delta);
-
-        return (after, after.Quantity - delta, delta);
+        return after is null ? (null, 0m, delta) : (after, after.Quantity - delta, delta);
     }
 
     public async Task AddMovementAsync(StockMovement movement, CancellationToken ct = default)
