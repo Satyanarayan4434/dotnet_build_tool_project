@@ -1,14 +1,15 @@
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: api-hpa
+  name: app-hpa
 spec:
+  # shortcut: attach a shared RWX PVC on /keys in k8s/app.yaml before letting HPA scale past 1 replica.
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: api
-  minReplicas: 2
-  maxReplicas: 5
+    name: app
+  minReplicas: 1
+  maxReplicas: 3
   metrics:
     - type: Resource
       resource:

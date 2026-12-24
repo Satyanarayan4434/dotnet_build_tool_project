@@ -9,6 +9,9 @@ TestResults/
 coverage/
 artifacts/
 
+# Local embedded MongoDB data
+.data/
+
 # Environment & secrets
 .env
 .env.local

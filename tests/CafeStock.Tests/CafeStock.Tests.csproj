@@ -16,8 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\BeanLedger.csproj" />
     <ProjectReference Include="..\..\src\CafeStock.Data\CafeStock.Data.csproj" />
-    <ProjectReference Include="..\..\src\CafeStock.Api\CafeStock.Api.csproj" />
-    <ProjectReference Include="..\..\src\CafeStock.Web\CafeStock.Web.csproj" />
   </ItemGroup>
 </Project>

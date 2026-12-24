@@ -1,9 +1,7 @@
 (() => {
-  // Auto-dismiss success toast
   const toast = document.querySelector('[data-toast]');
   if (toast) setTimeout(() => toast.remove(), 3500);
 
-  // Close server-driven dialog on Escape or backdrop click
   const backdrop = document.querySelector('[data-modal]');
   if (backdrop) {
     const closeUrl = backdrop.getAttribute('data-close-url');
@@ -15,7 +13,6 @@
     });
   }
 
-  // Live preview + default reason switching inside the Adjust Stock dialog
   const form = document.querySelector('[data-adjust-form]');
   if (!form) return;
 

@@ -31,23 +31,21 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-
 
       - name: Restore
-        run: dotnet restore CafeStock.sln
+        run: dotnet restore
 
       - name: Build (Warnings as Errors)
-        run: dotnet build CafeStock.sln -c Release --no-restore
+        run: dotnet build -c Release --no-restore
 
-      - name: Test (Unit + API + 3-Tier Web + Mongo2Go)
-        run: dotnet test CafeStock.sln -c Release --no-build --verbosity normal
+      - name: Test (Unit + API + UI + Mongo2Go)
+        run: dotnet test tests/CafeStock.Tests/CafeStock.Tests.csproj -c Release --verbosity normal
 
-      - name: Publish API and Web artifacts
-        run: |
-          dotnet publish src/CafeStock.Api/CafeStock.Api.csproj -c Release -o artifacts/api --no-build
-          dotnet publish src/CafeStock.Web/CafeStock.Web.csproj -c Release -o artifacts/web --no-build
+      - name: Publish single deployable artifact
+        run: dotnet publish -c Release -o artifacts/app --no-build
 
       - uses: actions/upload-artifact@v4
         with:
-          name: cafestock-release
-          path: artifacts/
+          name: beanledger-release
+          path: artifacts/app
           retention-days: 14
 
   validate-devops:
@@ -78,27 +76,20 @@ jobs:
         run: |
           OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
-          API="ghcr.io/${OWNER}/cafestock-api"
-          WEB="ghcr.io/${OWNER}/cafestock-web"
+          IMAGE="ghcr.io/${OWNER}/beanledger"
           {
-            echo "api_tags<<EOF"
-            echo "${API}:sha-${SHORT_SHA}"
-            echo "${API}:latest"
-            if [[ "${{ github.ref }}" == refs/tags/v* ]]; then echo "${API}:${{ github.ref_name }}"; fi
-            echo "EOF"
-            echo "web_tags<<EOF"
-            echo "${WEB}:sha-${SHORT_SHA}"
-            echo "${WEB}:latest"
-            if [[ "${{ github.ref }}" == refs/tags/v* ]]; then echo "${WEB}:${{ github.ref_name }}"; fi
+            echo "tags<<EOF"
+            echo "${IMAGE}:sha-${SHORT_SHA}"
+            echo "${IMAGE}:latest"
+            if [[ "${{ github.ref }}" == refs/tags/v* ]]; then echo "${IMAGE}:${{ github.ref_name }}"; fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
 
-      - name: Smoke-test 3-tier Docker Compose stack
+      - name: Smoke-test Docker Compose stack
         run: |
           docker compose up --build -d --wait
-          curl -sf http://127.0.0.1:5080/health/ready
           curl -sf http://127.0.0.1:3000/health/ready
           curl -sf http://127.0.0.1:3000/ | grep -q "BeanLedger"
 
@@ -114,24 +105,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build & push API image
+      - name: Build & push BeanLedger image
         if: github.event_name == 'push'
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: src/CafeStock.Api/Dockerfile
+          file: Dockerfile
           push: true
-          tags: ${{ steps.meta.outputs.api_tags }}
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,mode=max,scope=api
-
-      - name: Build & push Web image
-        if: github.event_name == 'push'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: src/CafeStock.Web/Dockerfile
-          push: true
-          tags: ${{ steps.meta.outputs.web_tags }}
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha,scope=beanledger
+          cache-to: type=gha,mode=max,scope=beanledger

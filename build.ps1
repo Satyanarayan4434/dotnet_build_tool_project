@@ -6,9 +6,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
-$Sln = Join-Path $Root 'CafeStock.sln'
-$ApiProj = Join-Path $Root 'src\CafeStock.Api\CafeStock.Api.csproj'
-$WebProj = Join-Path $Root 'src\CafeStock.Web\CafeStock.Web.csproj'
+$TestProj = Join-Path $Root 'tests\CafeStock.Tests\CafeStock.Tests.csproj'
 $Artifacts = Join-Path $Root 'artifacts'
 
 function Invoke-Step {
@@ -21,32 +19,29 @@ function Invoke-Step {
 }
 
 function Run-Restore {
-    Invoke-Step 'Restore .NET solution (CPM)' { dotnet restore $Sln }
+    Invoke-Step 'Restore BeanLedger (root)' { dotnet restore }
 }
 
 function Run-Build {
-    Invoke-Step 'Build 3-tier .NET solution' { dotnet build $Sln -c $Configuration --no-restore }
+    Invoke-Step 'Build BeanLedger (root)' { dotnet build -c $Configuration --no-restore }
 }
 
 function Run-Test {
-    Invoke-Step 'Run unit, API, and 3-tier Web integration tests' {
-        dotnet test $Sln -c $Configuration --no-build --verbosity normal
+    Invoke-Step 'Run unit + full-stack integration tests' {
+        dotnet test $TestProj -c $Configuration --verbosity normal
     }
 }
 
 function Run-Publish {
     if (Test-Path $Artifacts) { Remove-Item -Recurse -Force $Artifacts }
-    Invoke-Step 'Publish Tier 2 API (CafeStock.Api)' {
-        dotnet publish $ApiProj -c $Configuration -o (Join-Path $Artifacts 'api') --no-build
+    Invoke-Step 'Publish single deployable app' {
+        dotnet publish -c $Configuration -o (Join-Path $Artifacts 'app') --no-build
     }
-    Invoke-Step 'Publish Tier 1 Web (CafeStock.Web)' {
-        dotnet publish $WebProj -c $Configuration -o (Join-Path $Artifacts 'web') --no-build
-    }
-    Write-Host "Artifacts ready in $Artifacts" -ForegroundColor Green
+    Write-Host "Artifact ready in $Artifacts\app" -ForegroundColor Green
 }
 
 function Run-Clean {
-    Invoke-Step 'Clean .NET solution' { dotnet clean $Sln -c $Configuration }
+    Invoke-Step 'Clean BeanLedger' { dotnet clean -c $Configuration }
     if (Test-Path $Artifacts) { Remove-Item -Recurse -Force $Artifacts }
     $LASTEXITCODE = 0
 }

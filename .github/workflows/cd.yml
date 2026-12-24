@@ -40,8 +40,6 @@ jobs:
         run: |
           OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           kubectl apply -k k8s/
-          kubectl -n cafestock set image deployment/api "api=ghcr.io/${OWNER}/cafestock-api:${{ inputs.image_tag }}"
-          kubectl -n cafestock set image deployment/web "web=ghcr.io/${OWNER}/cafestock-web:${{ inputs.image_tag }}"
-          kubectl -n cafestock rollout status deployment/api --timeout=180s
-          kubectl -n cafestock rollout status deployment/web --timeout=180s
+          kubectl -n cafestock set image deployment/app "app=ghcr.io/${OWNER}/beanledger:${{ inputs.image_tag }}"
+          kubectl -n cafestock rollout status deployment/app --timeout=180s
           echo "Deployed tag ${{ inputs.image_tag }} to ${{ inputs.environment }}."

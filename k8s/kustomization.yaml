@@ -6,12 +6,9 @@ resources:
   - configmap.yaml
   - secret.yaml
   - mongo.yaml
-  - api.yaml
-  - web.yaml
+  - app.yaml
   - hpa.yaml
   - ingress.yaml
 images:
-  - name: ghcr.io/satyanarayan4434/cafestock-api
-    newTag: latest
-  - name: ghcr.io/satyanarayan4434/cafestock-web
+  - name: ghcr.io/satyanarayan4434/beanledger
     newTag: latest

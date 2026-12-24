@@ -1,118 +1,104 @@
-# BeanLedger — 3-Tier .NET 10 Cafe Stock Management (MongoDB)
+# BeanLedger — .NET 10 Cafe Stock Management (MongoDB)
 
-A pure **.NET 10** 3-tier fullstack web application for managing cafe inventory with **MongoDB 8**, ready to practice **MSBuild / `dotnet`**, **Docker Compose**, **Kubernetes (Kustomize)**, and **GitHub Actions CI/CD**.
+A clean, production-structured **.NET 10** web app for cafe stock management with **MongoDB 8**. Run the **entire app (UI + REST API + MongoDB)** from the project root with standard `dotnet` commands — and deploy the exact same app with **Docker Compose**, **Kubernetes (Kustomize)**, and **GitHub Actions CI/CD**.
 
-## Architecture
-
-```
-[ Browser ]
-    │
-    ▼
-[ Tier 1: CafeStock.Web ]   ASP.NET Core 10 Razor Pages (zero MongoDB dependency)
-    │ HTTP / JSON (Api__BaseUrl)
-    ▼
-[ Tier 2: CafeStock.Api ]   ASP.NET Core 10 Minimal API
-    │ ProjectReference
-    ▼
-[ Tier 3: CafeStock.Data ]  Class Library (MongoDB.Driver, atomic $inc, audit log)
-    │
-    ▼
-[ MongoDB 8 ]               stock_items + stock_movements
-```
-
-See [dotnet_project_architecture.txt](dotnet_project_architecture.txt) for the full breakdown.
-
-## Health & Probe Endpoints
-
-Both `CafeStock.Api` and `CafeStock.Web` separate liveness from readiness for safe Docker/K8s probes:
-
-| Endpoint | Behavior | Use |
-| --- | --- | --- |
-| `GET /health/live` | Always `200` while process responds (no downstream I/O) | K8s `startupProbe` / `livenessProbe` |
-| `GET /health/ready` (alias `/health`) | `200` when MongoDB (API) or API (Web) is reachable, else `503` | K8s `readinessProbe` / Compose healthcheck |
-| `dotnet <App>.dll --healthcheck [url]` | Exits `0` on `2xx`, `1` otherwise (defaults to `:8080/health/ready`) | Distroless/curl-free container healthcheck |
-
-## Build Tool Commands
+## Quick Start (Project Root — One Command)
 
 ```powershell
-# Windows (PowerShell)
-.\build.ps1                # restore -> build -> test -> publish to artifacts/{api,web}
-.\build.ps1 -Target build  # restore | build | test | publish | clean | all
+dotnet restore
+dotnet build
+dotnet run
+```
+
+Open `http://localhost:5000`.
+
+- No separate Frontend, Backend, or DB terminals needed in local Development.
+- If nothing is listening on `localhost:27017`, `BeanLedger` automatically starts an embedded **MongoDB 8.0** instance (`Mongo2Go`), persists data in `.data/mongo`, and seeds 10 sample cafe items on first run.
+- To publish a single deployable bundle:
+
+```powershell
+dotnet publish -c Release -o artifacts/app
+```
+
+## Project Structure
+
+```
+BeanLedger.csproj                  # Single runnable ASP.NET Core 10 host (root)
+├── Program.cs                     # DI, embedded DB dev fallback, health, security headers
+├── Endpoints/StockEndpoints.cs    # REST API (/api/items, /api/movements, /health/*)
+├── Pages/                         # Razor Pages UI (PRG forms + antiforgery)
+├── Services/                      # EmbeddedMongoBootstrap + UiFormatters
+├── wwwroot/                       # CSS + tiny progressive-enhancement JS
+├── src/CafeStock.Data/            # Layered class library (Models, MongoStockRepository, StockService)
+├── tests/CafeStock.Tests/         # Unit + full-stack integration tests (Mongo2Go)
+├── Dockerfile                     # Single non-root multi-stage container image
+├── docker-compose.yml             # Authenticated MongoDB 8 + BeanLedger app
+├── k8s/                           # Kustomize manifests (StatefulSet, Deployment, HPA, Ingress)
+└── .github/workflows/             # ci.yml (CI + GHCR) & cd.yml (manual K8s rollout)
+```
+
+See [dotnet_project_architecture.txt](dotnet_project_architecture.txt) for details.
+
+## Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/` | Razor Pages Cafe Stock Management UI |
+| `GET` | `/health/live` | Liveness probe (process alive, no DB I/O) |
+| `GET` | `/health/ready` (alias `/health`) | Readiness probe (MongoDB ping: `200` / `503`) |
+| `GET` | `/api/items?search=&category=&status=` | List & filter stock items |
+| `GET` | `/api/items/summary` | KPI totals (items, in/low/out counts, value) |
+| `GET` | `/api/items/{id}` | Fetch one item |
+| `POST` | `/api/items` | Create item (unique SKU + opening movement) |
+| `PUT` | `/api/items/{id}` | Update item metadata |
+| `POST` | `/api/items/{id}/adjust` | Atomic `in` / `out` / `set` stock adjustment + audit log |
+| `DELETE` | `/api/items/{id}` | Delete item (retains historical movements) |
+| `GET` | `/api/movements?itemId=&limit=50` | Recent stock movement history |
+
+## Tests & Build Scripts
+
+```powershell
+dotnet test tests/CafeStock.Tests/CafeStock.Tests.csproj -c Release
+.\build.ps1                # restore -> build -> test -> publish to artifacts/app
 ```
 
 ```bash
-# Linux / macOS (Make)
-make all        # restore -> build -> test -> publish to artifacts/{api,web}
-make test       # run unit, API, and 3-tier Web tests (Mongo2Go)
-make docker-up  # build & start db, api, web in Docker Compose
+make all        # restore -> build -> test -> publish to artifacts/app
+make docker-up  # build & start db + app with healthchecks
 ```
 
-## Practice Docker Compose
+## Deploy with Docker Compose
 
 ```bash
 cp .env.example .env   # optional; defaults work out of the box
 docker compose up --build -d --wait
 ```
 
-- Web (Razor Pages): `http://localhost:3000`
-- API (loopback-only): `http://127.0.0.1:5080/health/ready`
+- App (UI + API): `http://localhost:3000`
 - MongoDB 8 (loopback-only, authenticated): `127.0.0.1:27017`
 
-## Practice Kubernetes (`k8s/` + Kustomize)
-
-Manifests include `Namespace`, `ConfigMap`, `Secret` (placeholder — override in real clusters), `StatefulSet` + PVC for MongoDB, non-root `readOnlyRootFilesystem` `Deployments` for `api` (2 replicas) and `web` (1 replica), `Services`, `HPA`, and `Ingress`.
+## Deploy with Kubernetes (`k8s/` + Kustomize)
 
 ```bash
-# Validate rendered manifests without a cluster
 kubectl kustomize k8s/
-
-# Deploy to local kind / minikube / Docker Desktop Kubernetes
 kubectl apply -k k8s/
 kubectl -n cafestock rollout status statefulset/mongo
-kubectl -n cafestock rollout status deployment/api
-kubectl -n cafestock rollout status deployment/web
-
-# Access Web without an Ingress controller
-kubectl -n cafestock port-forward svc/web 3000:80
-
-# Practice rolling update & rollback
-kubectl -n cafestock set image deployment/api api=ghcr.io/satyanarayan4434/cafestock-api:sha-<7chars>
-kubectl -n cafestock rollout undo deployment/api
-
-# Clean up
-kubectl delete -k k8s/
+kubectl -n cafestock rollout status deployment/app
+kubectl -n cafestock port-forward svc/app 3000:80
 ```
 
-## Practice CI/CD (GitHub Actions)
+## CI/CD (GitHub Actions)
 
-- **[ci.yml](.github/workflows/ci.yml)** (runs on push/PR to `main` and `v*` tags):
-  1. `build-and-test`: NuGet cache, `Release` build (`TreatWarningsAsErrors`), full test suite (`Mongo2Go`), publishes `artifacts/{api,web}`.
-  2. `validate-devops`: `docker compose config --quiet` + `kubectl kustomize k8s/` + `kubeconform -strict`.
-  3. `docker-smoke-and-push`: live `docker compose up --build -d --wait` smoke test, then pushes `:sha-<7chars>` and `:latest` to GHCR on `push`.
-- **[cd.yml](.github/workflows/cd.yml)** (manual `workflow_dispatch` to `staging` or `production`):
-  - Add secret `KUBE_CONFIG_DATA` (base64-encoded kubeconfig) to the target GitHub Environment, then trigger **CD Deploy to Kubernetes** with any pushed image tag.
-
-## Run Locally Without Docker
-
-Start MongoDB on `mongodb://localhost:27017`, then:
-
-```powershell
-dotnet run --project src/CafeStock.Api   # :5080 (auto-seeds 10 items in Development)
-dotnet run --project src/CafeStock.Web   # :5000 (connects to :5080)
-```
-
-## Tests (`tests/CafeStock.Tests`)
-
-- `StockServiceUnitTests`: validation rules, status tiers, SKU/catalog checks.
-- `StockApiIntegrationTests`: real MongoDB 8.0 (`Mongo2Go`), `/health/live`, `/health/ready`, seeding, CRUD, duplicate SKU `409`, regex escaping, `Decimal128`, concurrent stock-out guard.
-- `WebPagesIntegrationTests`: real `Mongo2Go` → live `CafeStock.Api.dll` → `CafeStock.Web` Razor Pages, `/health/live` & `/health/ready`, `--healthcheck` exit codes, `DataProtection:KeysPath`, antiforgery POST flows, inline `409` errors, movements, delete.
+- **[ci.yml](.github/workflows/ci.yml)**: root `restore` → `build` → `test` → `publish` artifact upload, `docker compose config` + `kubectl kustomize` + `kubeconform -strict`, live Compose smoke test, and lowercase GHCR push (`ghcr.io/<owner>/beanledger`) on `push` to `main` / `v*`.
+- **[cd.yml](.github/workflows/cd.yml)**: manual `workflow_dispatch` rollout to `staging` / `production` using secret `KUBE_CONFIG_DATA`.
 
 ## Configuration
 
-| Variable | Project | Default | Purpose |
-| --- | --- | --- | --- |
-| `MongoDb__ConnectionString` | API | `mongodb://localhost:27017` | MongoDB connection URI |
-| `MongoDb__DatabaseName` | API | `cafestock` | Target database |
-| `MongoDb__SeedIfEmpty` | API | `false` (`true` in Dev/Compose/K8s) | Seed 10 sample items if empty |
-| `Api__BaseUrl` | Web | `http://localhost:5080` | Tier 2 API base URL |
-| `DataProtection__KeysPath` | Web | *(framework default)* | Directory for persisted antiforgery/TempData keys (`/keys` in K8s) |
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MongoDb__ConnectionString` | `mongodb://localhost:27017` | MongoDB URI |
+| `MongoDb__DatabaseName` | `cafestock` | Target database |
+| `MongoDb__SeedIfEmpty` | `false` (`true` in Dev/Compose/K8s) | Seed 10 sample cafe items when empty |
+| `MongoDb__UseEmbeddedFallback` | `false` (`true` in Dev) | Auto-start embedded MongoDB 8 when no local DB listens |
+| `MongoDb__EmbeddedDataDirectory` | `.data/mongo` | Persistent data folder for embedded dev MongoDB |
+| `DataProtection__KeysPath` | *(framework default)* | Persisted key folder for antiforgery cookies (`/keys` in K8s) |

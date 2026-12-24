@@ -10,13 +10,13 @@
         <div class="brand-mark" aria-hidden="true">☕</div>
         <div>
             <h1>BeanLedger</h1>
-            <p class="subtitle">3-Tier .NET 10 Cafe Stock Management</p>
+            <p class="subtitle">.NET 10 Cafe Stock Management</p>
         </div>
     </div>
     <div class="topbar-actions">
         <span class="db-pill @(Model.DbHealthy ? "ok" : "down")">
             <span class="dot" aria-hidden="true"></span>
-            @(Model.DbHealthy ? "API + MongoDB Connected" : "Backend Offline")
+            @(Model.DbHealthy ? "MongoDB Connected" : "MongoDB Offline")
         </span>
         <a class="btn btn-primary" href="@Model.BuildUrl(modal: "create")">+ Add Item</a>
     </div>
@@ -48,7 +48,7 @@
     </a>
     <div class="kpi-card static">
         <span class="kpi-label">Inventory Value</span>
-        <strong class="kpi-value">@WebCatalog.FormatMoney(Model.Summary.TotalValue)</strong>
+        <strong class="kpi-value">@UiFormatters.FormatMoney(Model.Summary.TotalValue)</strong>
         <span class="kpi-hint">On-hand cost</span>
     </div>
 </section>
@@ -79,7 +79,7 @@
                    value="@Model.Search" />
             <select name="category" class="input" aria-label="Filter by category">
                 <option value="">All Categories</option>
-                @foreach (var cat in WebCatalog.Categories)
+                @foreach (var cat in StockCatalog.Categories)
                 {
                     <option value="@cat" selected="@(Model.Category == cat)">@cat</option>
                 }
@@ -129,11 +129,11 @@
                                     <div class="item-sub">@(string.IsNullOrWhiteSpace(item.Supplier) ? "No supplier" : item.Supplier)</div>
                                 </td>
                                 <td>@item.Category</td>
-                                <td class="num strong">@WebCatalog.FormatQty(item.Quantity, item.Unit)</td>
-                                <td class="num">@WebCatalog.FormatQty(item.ReorderLevel, item.Unit)</td>
-                                <td class="num">@WebCatalog.FormatMoney(item.UnitPrice)</td>
-                                <td class="num">@WebCatalog.FormatMoney(item.TotalValue)</td>
-                                <td><span class="badge @item.Status">@WebCatalog.StatusLabel(item.Status)</span></td>
+                                <td class="num strong">@UiFormatters.FormatQty(item.Quantity, item.Unit)</td>
+                                <td class="num">@UiFormatters.FormatQty(item.ReorderLevel, item.Unit)</td>
+                                <td class="num">@UiFormatters.FormatMoney(item.UnitPrice)</td>
+                                <td class="num">@UiFormatters.FormatMoney(item.TotalValue)</td>
+                                <td><span class="badge @item.Status">@UiFormatters.StatusLabel(item.Status)</span></td>
                                 <td class="actions-col">
                                     <div class="row-actions">
                                         <a class="btn btn-sm btn-accent" href="@Model.BuildUrl(modal: "adjust", id: item.Id)">Adjust</a>
@@ -185,10 +185,10 @@ else
                                 </td>
                                 <td><span class="chip">@m.Reason</span></td>
                                 <td class="num strong @(m.Delta >= 0 ? "pos" : "neg")">
-                                    @WebCatalog.FormatSignedQty(m.Delta, m.Unit)
+                                    @UiFormatters.FormatSignedQty(m.Delta, m.Unit)
                                 </td>
                                 <td class="num nowrap">
-                                    @WebCatalog.FormatQty(m.PreviousQuantity, m.Unit) → @WebCatalog.FormatQty(m.NewQuantity, m.Unit)
+                                    @UiFormatters.FormatQty(m.PreviousQuantity, m.Unit) → @UiFormatters.FormatQty(m.NewQuantity, m.Unit)
                                 </td>
                                 <td class="note-cell">@(string.IsNullOrWhiteSpace(m.Note) ? "—" : m.Note)</td>
                             </tr>
@@ -236,7 +236,7 @@ else
                 <label>
                     <span>Category</span>
                     <select class="input" name="Input.Category">
-                        @foreach (var cat in WebCatalog.Categories)
+                        @foreach (var cat in StockCatalog.Categories)
                         {
                             <option value="@cat" selected="@(Model.Input.Category == cat)">@cat</option>
                         }
@@ -245,7 +245,7 @@ else
                 <label>
                     <span>Unit</span>
                     <select class="input" name="Input.Unit">
-                        @foreach (var u in WebCatalog.Units)
+                        @foreach (var u in StockCatalog.Units)
                         {
                             <option value="@u" selected="@(Model.Input.Unit == u)">@u</option>
                         }
@@ -316,7 +316,7 @@ else
                 </div>
 
                 <div class="preview-box full">
-                    <span>Current: <strong>@WebCatalog.FormatQty(target.Quantity, target.Unit)</strong></span>
+                    <span>Current: <strong>@UiFormatters.FormatQty(target.Quantity, target.Unit)</strong></span>
                     <span data-preview></span>
                 </div>
 
@@ -329,7 +329,7 @@ else
                 <label>
                     <span>Reason</span>
                     <select class="input" name="Adjust.Reason" data-reason>
-                        @foreach (var r in WebCatalog.AdjustReasons)
+                        @foreach (var r in StockCatalog.AdjustReasons)
                         {
                             <option value="@r" selected="@(Model.Adjust.Reason == r)">@r</option>
                         }

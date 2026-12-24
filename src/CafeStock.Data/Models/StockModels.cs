@@ -28,6 +28,8 @@ public sealed class MongoDbOptions
     public string ConnectionString { get; set; } = "mongodb://localhost:27017";
     public string DatabaseName { get; set; } = "cafestock";
     public bool SeedIfEmpty { get; set; }
+    public bool UseEmbeddedFallback { get; set; }
+    public string EmbeddedDataDirectory { get; set; } = ".data/mongo";
 }
 
 public sealed class StockItem

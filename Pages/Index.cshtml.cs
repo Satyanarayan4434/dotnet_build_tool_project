@@ -1,10 +1,13 @@
-using CafeStock.Web.Services;
+using CafeStock.Data.Models;
+using CafeStock.Data.Repositories;
+using CafeStock.Data.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using MongoDB.Driver;
 
-namespace CafeStock.Web.Pages;
+namespace BeanLedger.Pages;
 
-public sealed class IndexModel(CafeStockApiClient api) : PageModel
+public sealed class IndexModel(StockService stock, IStockRepository repo) : PageModel
 {
     [BindProperty(SupportsGet = true)] public string Tab { get; set; } = "inventory";
     [BindProperty(SupportsGet = true)] public string? Search { get; set; }
@@ -19,10 +22,10 @@ public sealed class IndexModel(CafeStockApiClient api) : PageModel
     public bool DbHealthy { get; private set; }
     public string? ErrorMessage { get; private set; }
     public string? ModalError { get; private set; }
-    public StockSummaryDto Summary { get; private set; } = new(0, 0, 0, 0, 0m);
-    public IReadOnlyList<StockItemDto> Items { get; private set; } = [];
-    public IReadOnlyList<StockMovementDto> Movements { get; private set; } = [];
-    public StockItemDto? ActiveItem { get; private set; }
+    public StockSummaryResponse Summary { get; private set; } = new(0, 0, 0, 0, 0m);
+    public IReadOnlyList<StockItemResponse> Items { get; private set; } = [];
+    public IReadOnlyList<StockMovement> Movements { get; private set; } = [];
+    public StockItemResponse? ActiveItem { get; private set; }
 
     public string? Toast => TempData["Toast"] as string;
 
@@ -56,22 +59,14 @@ public sealed class IndexModel(CafeStockApiClient api) : PageModel
         NormalizeTab();
         try
         {
-            var created = await api.CreateItemAsync(new
-            {
-                sku = Input.Sku,
-                name = Input.Name,
-                category = Input.Category,
-                unit = Input.Unit,
-                quantity = Input.Quantity,
-                reorderLevel = Input.ReorderLevel,
-                unitPrice = Input.UnitPrice,
-                supplier = Input.Supplier
-            }, ct);
+            var created = await stock.CreateItemAsync(new CreateStockItemRequest(
+                Input.Sku, Input.Name, Input.Category, Input.Unit,
+                Input.Quantity, Input.ReorderLevel, Input.UnitPrice, Input.Supplier), ct);
 
             TempData["Toast"] = $"Added {created.Name} ({created.Sku})";
             return RedirectToCurrent();
         }
-        catch (Exception ex) when (ex is ApiClientException or HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is DomainException or MongoException or TimeoutException)
         {
             Modal = "create";
             ModalError = FormatError(ex);
@@ -87,20 +82,14 @@ public sealed class IndexModel(CafeStockApiClient api) : PageModel
 
         try
         {
-            var updated = await api.UpdateItemAsync(Id, new
-            {
-                name = Input.Name,
-                category = Input.Category,
-                unit = Input.Unit,
-                reorderLevel = Input.ReorderLevel,
-                unitPrice = Input.UnitPrice,
-                supplier = Input.Supplier
-            }, ct);
+            var updated = await stock.UpdateItemAsync(Id, new UpdateStockItemRequest(
+                Input.Name, Input.Category, Input.Unit,
+                Input.ReorderLevel, Input.UnitPrice, Input.Supplier), ct);
 
             TempData["Toast"] = $"Updated {updated.Name}";
             return RedirectToCurrent();
         }
-        catch (Exception ex) when (ex is ApiClientException or HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is DomainException or MongoException or TimeoutException)
         {
             Modal = "edit";
             ModalError = FormatError(ex);
@@ -117,18 +106,13 @@ public sealed class IndexModel(CafeStockApiClient api) : PageModel
 
         try
         {
-            var updated = await api.AdjustStockAsync(Id, new
-            {
-                mode = Adjust.Mode,
-                amount = Adjust.Amount,
-                reason = Adjust.Reason,
-                note = Adjust.Note
-            }, ct);
+            var updated = await stock.AdjustStockAsync(Id, new AdjustStockRequest(
+                Adjust.Mode, Adjust.Amount, Adjust.Reason, Adjust.Note), ct);
 
-            TempData["Toast"] = $"Updated {updated.Name} to {WebCatalog.FormatQty(updated.Quantity, updated.Unit)}";
+            TempData["Toast"] = $"Updated {updated.Name} to {BeanLedger.Services.UiFormatters.FormatQty(updated.Quantity, updated.Unit)}";
             return RedirectToCurrent();
         }
-        catch (Exception ex) when (ex is ApiClientException or HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is DomainException or MongoException or TimeoutException)
         {
             Modal = "adjust";
             ModalError = FormatError(ex);
@@ -144,11 +128,11 @@ public sealed class IndexModel(CafeStockApiClient api) : PageModel
 
         try
         {
-            await api.DeleteItemAsync(Id, ct);
+            await stock.DeleteItemAsync(Id, ct);
             TempData["Toast"] = "Deleted stock item";
             return RedirectToCurrent();
         }
-        catch (Exception ex) when (ex is ApiClientException or HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is DomainException or MongoException or TimeoutException)
         {
             ErrorMessage = FormatError(ex);
             Modal = null;
@@ -199,27 +183,32 @@ public sealed class IndexModel(CafeStockApiClient api) : PageModel
     {
         try
         {
-            var healthTask = api.IsHealthyAsync(ct);
-            var summaryTask = api.GetSummaryAsync(ct);
-            var itemsTask = api.ListItemsAsync(Search, Category, Status, ct);
-            var movementsTask = api.ListMovementsAsync(50, ct);
+            DbHealthy = await repo.PingAsync(ct);
+            if (!DbHealthy)
+            {
+                ErrorMessage ??= "MongoDB is currently unreachable. Start MongoDB or enable MongoDb:UseEmbeddedFallback for local dev.";
+                Modal = null;
+                return;
+            }
 
-            await Task.WhenAll(healthTask, summaryTask, itemsTask, movementsTask);
-
-            DbHealthy = healthTask.Result;
-            Summary = summaryTask.Result;
-            Items = itemsTask.Result;
-            Movements = movementsTask.Result;
+            Summary = await stock.GetSummaryAsync(ct);
+            Items = await stock.ListItemsAsync(Search, Category, Status, ct);
+            Movements = await stock.ListMovementsAsync(null, 50, ct);
 
             if (Modal is ("edit" or "adjust" or "delete") && !string.IsNullOrWhiteSpace(Id))
             {
-                ActiveItem = Items.FirstOrDefault(x => x.Id == Id) ?? await api.GetItemAsync(Id, ct);
+                ActiveItem = Items.FirstOrDefault(x => x.Id == Id);
+                if (ActiveItem is null)
+                {
+                    try { ActiveItem = await stock.GetItemByIdAsync(Id, ct); }
+                    catch (DomainException ex) when (ex.StatusCode is 400 or 404) { ActiveItem = null; }
+                }
                 if (ActiveItem is null) Modal = null;
             }
         }
-        catch (Exception ex) when (ex is ApiClientException or HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is DomainException or MongoException or TimeoutException)
         {
-            DbHealthy = false;
+            DbHealthy = ex is DomainException;
             ErrorMessage = FormatError(ex);
             Modal = null;
         }
@@ -227,8 +216,8 @@ public sealed class IndexModel(CafeStockApiClient api) : PageModel
 
     private static string FormatError(Exception ex) => ex switch
     {
-        ApiClientException apiEx => apiEx.Message,
-        _ => "Unable to reach the CafeStock API tier. Check that CafeStock.Api and MongoDB are running."
+        DomainException domainEx => domainEx.Message,
+        _ => "MongoDB is currently unreachable. Check MongoDb:ConnectionString and retry."
     };
 
     public sealed class ItemInput

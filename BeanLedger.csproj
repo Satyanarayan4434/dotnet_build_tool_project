@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <DefaultItemExcludes>$(DefaultItemExcludes);src/**;tests/**;artifacts/**;.data/**;k8s/**;.github/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="src\CafeStock.Data\CafeStock.Data.csproj" />
+    <PackageReference Include="Mongo2Go" />
+  </ItemGroup>
+</Project>

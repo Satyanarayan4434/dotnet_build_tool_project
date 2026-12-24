@@ -11,7 +11,7 @@ services:
     ports:
       - "127.0.0.1:${MONGO_PORT:-27017}:27017"
     networks:
-      - cafestock
+      - beanledger
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
@@ -19,56 +19,34 @@ services:
       retries: 5
       start_period: 10s
 
-  api:
+  app:
     build:
       context: .
-      dockerfile: src/CafeStock.Api/Dockerfile
-    image: cafestock-api:local
+      dockerfile: Dockerfile
+    image: beanledger:local
     restart: unless-stopped
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       MongoDb__ConnectionString: mongodb://${MONGO_USER:-cafestock}:${MONGO_PASSWORD:-cafestock-dev-only}@db:27017/${MONGO_DB_NAME:-cafestock}?authSource=admin
       MongoDb__DatabaseName: ${MONGO_DB_NAME:-cafestock}
       MongoDb__SeedIfEmpty: ${SEED_IF_EMPTY:-true}
+      MongoDb__UseEmbeddedFallback: "false"
     ports:
-      - "127.0.0.1:${API_PORT:-5080}:8080"
+      - "${APP_PORT:-3000}:8080"
     networks:
-      - cafestock
+      - beanledger
     depends_on:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "dotnet", "CafeStock.Api.dll", "--healthcheck"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-
-  web:
-    build:
-      context: .
-      dockerfile: src/CafeStock.Web/Dockerfile
-    image: cafestock-web:local
-    restart: unless-stopped
-    environment:
-      ASPNETCORE_ENVIRONMENT: Production
-      Api__BaseUrl: http://api:8080
-    ports:
-      - "${WEB_PORT:-3000}:8080"
-    networks:
-      - cafestock
-    depends_on:
-      api:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "dotnet", "CafeStock.Web.dll", "--healthcheck"]
+      test: ["CMD", "dotnet", "BeanLedger.dll", "--healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 10s
 
 networks:
-  cafestock:
+  beanledger:
 
 volumes:
   mongo_data:

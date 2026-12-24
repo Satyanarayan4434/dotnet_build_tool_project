@@ -6,5 +6,5 @@ data:
   ASPNETCORE_ENVIRONMENT: "Production"
   MongoDb__DatabaseName: "cafestock"
   MongoDb__SeedIfEmpty: "true"
-  Api__BaseUrl: "http://api:8080"
+  MongoDb__UseEmbeddedFallback: "false"
   DataProtection__KeysPath: "/keys"

@@ -1,10 +1,13 @@
 **/.git
 **/.github
 **/.vs
+**/.data
 **/bin
 **/obj
 **/artifacts
 **/TestResults
+tests
+k8s
 **/*.md
 .env
 .env.*

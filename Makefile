@@ -1,32 +1,29 @@
 CONFIG ?= Release
-SLN = CafeStock.sln
-API_PROJ = src/CafeStock.Api/CafeStock.Api.csproj
-WEB_PROJ = src/CafeStock.Web/CafeStock.Web.csproj
+TEST_PROJ = tests/CafeStock.Tests/CafeStock.Tests.csproj
 
 .PHONY: all restore build test publish clean docker-up docker-down
 
 all: restore build test publish
 
 restore:
-	dotnet restore $(SLN)
+	dotnet restore
 
 build:
-	dotnet build $(SLN) -c $(CONFIG) --no-restore
+	dotnet build -c $(CONFIG) --no-restore
 
 test:
-	dotnet test $(SLN) -c $(CONFIG) --no-build --verbosity normal
+	dotnet test $(TEST_PROJ) -c $(CONFIG) --verbosity normal
 
 publish:
 	rm -rf artifacts
-	dotnet publish $(API_PROJ) -c $(CONFIG) -o artifacts/api --no-build
-	dotnet publish $(WEB_PROJ) -c $(CONFIG) -o artifacts/web --no-build
+	dotnet publish -c $(CONFIG) -o artifacts/app --no-build
 
 clean:
-	dotnet clean $(SLN) -c $(CONFIG)
+	dotnet clean -c $(CONFIG)
 	rm -rf artifacts
 
 docker-up:
-	docker compose up --build -d
+	docker compose up --build -d --wait
 
 docker-down:
 	docker compose down
