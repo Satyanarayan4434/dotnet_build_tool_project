@@ -31,16 +31,16 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-
 
       - name: Restore
-        run: dotnet restore
+        run: dotnet restore BeanLedger.csproj
 
       - name: Build (Warnings as Errors)
-        run: dotnet build -c Release --no-restore
+        run: dotnet build BeanLedger.csproj -c Release --no-restore
 
       - name: Test (Unit + API + UI + Mongo2Go)
         run: dotnet test tests/CafeStock.Tests/CafeStock.Tests.csproj -c Release --verbosity normal
 
       - name: Publish single deployable artifact
-        run: dotnet publish -c Release -o artifacts/app --no-build
+        run: dotnet publish BeanLedger.csproj -c Release -o artifacts/app --no-build
 
       - uses: actions/upload-artifact@v4
         with:

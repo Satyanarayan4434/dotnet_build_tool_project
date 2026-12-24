@@ -1,4 +1,5 @@
 CONFIG ?= Release
+APP_PROJ = BeanLedger.csproj
 TEST_PROJ = tests/CafeStock.Tests/CafeStock.Tests.csproj
 
 .PHONY: all restore build test publish clean docker-up docker-down
@@ -6,20 +7,20 @@ TEST_PROJ = tests/CafeStock.Tests/CafeStock.Tests.csproj
 all: restore build test publish
 
 restore:
-	dotnet restore
+	dotnet restore $(APP_PROJ)
 
 build:
-	dotnet build -c $(CONFIG) --no-restore
+	dotnet build $(APP_PROJ) -c $(CONFIG) --no-restore
 
 test:
 	dotnet test $(TEST_PROJ) -c $(CONFIG) --verbosity normal
 
 publish:
 	rm -rf artifacts
-	dotnet publish -c $(CONFIG) -o artifacts/app --no-build
+	dotnet publish $(APP_PROJ) -c $(CONFIG) -o artifacts/app --no-build
 
 clean:
-	dotnet clean -c $(CONFIG)
+	dotnet clean $(APP_PROJ) -c $(CONFIG)
 	rm -rf artifacts
 
 docker-up:

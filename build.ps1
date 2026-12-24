@@ -19,11 +19,11 @@ function Invoke-Step {
 }
 
 function Run-Restore {
-    Invoke-Step 'Restore BeanLedger (root)' { dotnet restore }
+    Invoke-Step 'Restore BeanLedger' { dotnet restore (Join-Path $Root 'BeanLedger.csproj') }
 }
 
 function Run-Build {
-    Invoke-Step 'Build BeanLedger (root)' { dotnet build -c $Configuration --no-restore }
+    Invoke-Step 'Build BeanLedger' { dotnet build (Join-Path $Root 'BeanLedger.csproj') -c $Configuration --no-restore }
 }
 
 function Run-Test {
@@ -35,13 +35,13 @@ function Run-Test {
 function Run-Publish {
     if (Test-Path $Artifacts) { Remove-Item -Recurse -Force $Artifacts }
     Invoke-Step 'Publish single deployable app' {
-        dotnet publish -c $Configuration -o (Join-Path $Artifacts 'app') --no-build
+        dotnet publish (Join-Path $Root 'BeanLedger.csproj') -c $Configuration -o (Join-Path $Artifacts 'app') --no-build
     }
     Write-Host "Artifact ready in $Artifacts\app" -ForegroundColor Green
 }
 
 function Run-Clean {
-    Invoke-Step 'Clean BeanLedger' { dotnet clean -c $Configuration }
+    Invoke-Step 'Clean BeanLedger' { dotnet clean (Join-Path $Root 'BeanLedger.csproj') -c $Configuration }
     if (Test-Path $Artifacts) { Remove-Item -Recurse -Force $Artifacts }
     $LASTEXITCODE = 0
 }
